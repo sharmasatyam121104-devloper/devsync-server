@@ -3,6 +3,12 @@ import ProjectModel from "../project/project.model";
 import { tryError } from "../../utils/serverErrorhandler";
 import { addMeetingReminderJob } from "./meeting.job";
 
+const isProjectLead = (project: any, userId: string) => {
+  return !!project?.members?.some(
+    (member: any) => member.userId?.toString() === userId && member.role === "LEAD"
+  );
+};
+
 export const createMeeting = async (id: string, role: string, body: any) => {
   const { projectId, title, description, dateTime, meetingLink } = body;
 
@@ -85,19 +91,33 @@ export const getMeetings = async (id: string, role: string) => {
   const meetings = await MeetingModel.find({
     participants: id,
     dateTime: { $gte: recentWindow },
-  }).sort({ dateTime: 1 });
+  })
+    .populate("projectId", "members")
+    .sort({ dateTime: 1 });
 
-  //  Transform response
-  const formattedMeetings = meetings.map((meeting) => ({
-    _id: meeting._id,
-    title: meeting.title,
-    description: meeting.description,
-    dateTime: meeting.dateTime,
-    joinEnabled: meeting.joinEnabled,
+  const formattedMeetings = meetings.map((meeting) => {
+    const canManage =
+      role === "ADMIN" ||
+      meeting.createdBy?.toString() === id ||
+      isProjectLead(meeting.projectId, id);
 
-    // MAIN LOGIC
-    meetingLink: meeting.joinEnabled ? meeting.meetingLink : null,
-  }));
+    const isFinished =
+      meeting.status === "CANCELLED" || meeting.status === "COMPLETED";
+
+    const joinEnabled = meeting.joinEnabled && !isFinished;
+
+    return {
+      _id: meeting._id,
+      title: meeting.title,
+      description: meeting.description,
+      dateTime: meeting.dateTime,
+      status: meeting.status,
+      createdBy: meeting.createdBy,
+      canManage,
+      joinEnabled,
+      meetingLink: joinEnabled ? meeting.meetingLink : null,
+    };
+  });
 
   return {
     success: true,
@@ -108,7 +128,7 @@ export const getMeetings = async (id: string, role: string) => {
 export const getSingleMeeting = async (id: string, role: string, meetingId: string) => {
   const meeting = await MeetingModel.findById(meetingId)
     .populate("participants", "fullname email")
-    .populate("projectId", "projectName")
+    .populate("projectId", "projectName members")
 
   if(!meeting){
     throw tryError("Meeting not found", 404)
@@ -124,10 +144,58 @@ export const getSingleMeeting = async (id: string, role: string, meetingId: stri
   })
 
   const isCreator = meeting.createdBy?.toString() === requesterId
+  const isLead = isProjectLead(meeting.projectId, requesterId)
+  const canManage = role === "ADMIN" || isCreator || isLead
 
-  if (role !== "ADMIN" && !isParticipant && !isCreator) {
+  if (role !== "ADMIN" && !isParticipant && !isCreator && !isLead) {
     throw tryError("You are not a participant of this meeting", 403)
   }
 
-  return meeting
+  return {
+    ...meeting.toObject(),
+    canManage,
+  }
+}
+
+export const updateMeetingStatus = async (
+  id: string,
+  role: string,
+  meetingId: string,
+  status: string
+) => {
+  if (status !== "CANCELLED" && status !== "COMPLETED") {
+    throw tryError("Status must be CANCELLED or COMPLETED", 400)
+  }
+
+  const meeting = await MeetingModel.findById(meetingId).populate("projectId", "members")
+  if (!meeting) {
+    throw tryError("Meeting not found", 404)
+  }
+
+  const requesterId = id.toString()
+  const isHost = meeting.createdBy?.toString() === requesterId
+  const isLead = isProjectLead(meeting.projectId, requesterId)
+
+  if (role !== "ADMIN" && !isHost && !isLead) {
+    throw tryError("Only the host or project lead can update this meeting", 403)
+  }
+
+  if (meeting.status === "COMPLETED" && status === "CANCELLED") {
+    throw tryError("Completed meeting cannot be cancelled", 400)
+  }
+
+  if (status === "COMPLETED") {
+    if (meeting.status === "CANCELLED") {
+      throw tryError("Cancelled meeting cannot be completed", 400)
+    }
+    if (new Date(meeting.dateTime).getTime() > Date.now()) {
+      throw tryError("Meeting has not started yet", 400)
+    }
+  }
+
+  meeting.status = status
+  meeting.joinEnabled = false
+  await meeting.save()
+
+  return { success: true, status: meeting.status }
 };

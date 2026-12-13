@@ -40,3 +40,16 @@ export const getSingleMeeting = async (req: SessionInterface, res: Response) => 
         return catchError(error, res)
     }
 };
+
+export const updateMeetingStatus = async (req: SessionInterface, res: Response) => {
+    try {
+        const {id, role} = req.session!
+        const meetingId = req.params.meetingId as string
+        const { status } = req.body
+        const result = await MeetingService.updateMeetingStatus(id, role, meetingId, status);
+        res.json(result);
+    }
+    catch (error) {
+        return catchError(error, res)
+    }
+};

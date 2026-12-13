@@ -53,7 +53,7 @@ const MeetingSchema = new Schema<IMeeting>(
 
     status: {
       type: String,
-      enum: ["UPCOMING", "ONGOING", "COMPLETED"],
+      enum: ["UPCOMING", "ONGOING", "COMPLETED", "CANCELLED"],
       default: "UPCOMING",
     },
   },

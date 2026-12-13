@@ -117,6 +117,14 @@ const GroupVideoCallSocket = (io: Server) => {
             socket.data.videoRoomId = undefined
         })
 
+        socket.on("video-end-meeting", (payload) => {
+            const user = getUser(socket)
+            const room = payload?.roomId ? rooms.get(payload.roomId) : undefined
+            if (!user || !room || !room.has(user.id)) return
+
+            io.to(payload.roomId).emit("video-meeting-ended", { status: payload.status })
+        })
+
         socket.on("disconnect", () => {
             const user = getUser(socket)
             const roomId = socket.data.videoRoomId

@@ -14,7 +14,7 @@ export interface IMeeting {
   joinEnabled: boolean; 
   notified: boolean; 
 
-  status: "UPCOMING" | "ONGOING" | "COMPLETED";
+  status: "UPCOMING" | "ONGOING" | "COMPLETED" | "CANCELLED";
 
   createdAt?: Date;
   updatedAt?: Date;

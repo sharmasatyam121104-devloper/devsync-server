@@ -13,14 +13,20 @@ io.use((socket, next) => {
     try {
         const rawCookie = socket.handshake.headers.cookie || "";
 
+        const authToken = typeof socket.handshake.auth?.token === "string"
+            ? socket.handshake.auth.token
+            : undefined;
+
         const tokenCookie = rawCookie
             .split(";")
             .map((part) => part.trim())
             .find((part) => part.startsWith("accessToken="));
 
-        const token = tokenCookie
+        const cookieToken = tokenCookie
             ? decodeURIComponent(tokenCookie.slice("accessToken=".length))
             : undefined;
+
+        const token = authToken || cookieToken;
 
         if (token) {
             const payload = jwt.verify(token, process.env.AUTH_SECRET!) as JwtPayload;

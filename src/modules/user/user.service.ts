@@ -214,8 +214,7 @@ export const refreshToken = async( refreshToken: string ): Promise<RefreshTokenR
   }
 }
 
-export const getSession = async(accessToken: string): Promise<GetSessionResponse>=>{
-  if (!accessToken) {
+export const getSession = async(accessToken: string): Promise<GetSessionResponse>=>{  if (!accessToken) {
       throw tryError("Invalid session",401)
   }
 
@@ -228,6 +227,19 @@ export const getSession = async(accessToken: string): Promise<GetSessionResponse
   } catch {
     throw tryError("Invalid session",401)
   }
+}
+
+export const createSocketToken = async (accessToken: string) => {
+  const { session } = await getSession(accessToken)
+  const user = await UserModel.findById(session.id)
+
+  if (!user) {
+    throw tryError("User not found.", 404)
+  }
+
+  const token = await getAccessToken(user)
+
+  return { success: true, token }
 }
 
 export const getUserProfile = async(role: string, id: string)=>{

@@ -1,7 +1,12 @@
 import { catchError } from '../../utils/serverErrorhandler'
 import { SessionInterface } from './user.interface'
 import * as userService from './user.service'
-import { Request, Response } from "express"
+import { CookieOptions, Request, Response } from "express"
+
+const cookieOptions: CookieOptions =
+    process.env.NODE_ENV === "production"
+        ? { httpOnly: true, secure: true, sameSite: "none" }
+        : { httpOnly: true, secure: false, sameSite: "lax" };
 
 export const signup = async(req: Request, res: Response)=>{
     try {
@@ -19,18 +24,11 @@ export const login = async(req: Request, res: Response)=>{
         const body = req.body
         const auth = await userService.login(body)
         res.cookie("accessToken", auth.accessToken, {
-            httpOnly: true,
+            ...cookieOptions,
             maxAge: Number(process.env.COOKIE_MAX_AGE),
-            // domain: process.env.CLIENT,
-            // secure: process.env.NODE_ENV === "dev" ? false : true,
-            secure: true,
-            sameSite: "none"
         })
-        const refreshCookieOptions: any = {
-            httpOnly: true,
-            secure: true,
-            sameSite: "none",
-        };
+
+        const refreshCookieOptions: CookieOptions = { ...cookieOptions };
 
         if (req.body.rememberMe === true) {
             refreshCookieOptions.maxAge = Number(process.env.REFRESH_COOKIE_MAX_AGE) || 30 * 24 * 60 * 60 * 1000;
@@ -48,22 +46,8 @@ export const login = async(req: Request, res: Response)=>{
 
 export const logOut = async(req: Request, res: Response)=>{
     try {
-        res.cookie("accessToken", "", {
-            httpOnly: true,
-            maxAge: 0,
-            // domain: process.env.CLIENT,
-            // secure: process.env.NODE_ENV === "dev" ? false : true,
-            secure: true,
-            sameSite: "none"
-        })
-        res.cookie("refreshToken", "", {
-            httpOnly: true,
-            maxAge: 0,
-            // domain: process.env.CLIENT,
-            // secure: process.env.NODE_ENV === "dev" ? false : true,
-            secure: true,
-            sameSite: "none"
-        })
+        res.cookie("accessToken", "", { ...cookieOptions, maxAge: 0 })
+        res.cookie("refreshToken", "", { ...cookieOptions, maxAge: 0 })
 
         res.json({message: "Logout Success."})
     } 
@@ -125,13 +109,9 @@ export const refreshToken = async(req: Request, res: Response)=>{
         const result = await userService.refreshToken(refreshToken)
 
         res.cookie("accessToken", result.accessToken, {
-            httpOnly: true,
+            ...cookieOptions,
             maxAge: Number(process.env.COOKIE_MAX_AGE),
-            // domain: process.env.CLIENT,
-            // secure: process.env.NODE_ENV === "dev" ? false : true,
-            secure: true,
-            sameSite: "none"
-        })      
+        })
         
         res.json({
         success: true,
@@ -158,6 +138,15 @@ export const getSession = async (req: Request, res: Response) => {
   }
 }
 
+
+export const getSocketToken = async (req: Request, res: Response) => {
+  try {
+    const result = await userService.createSocketToken(req.cookies.accessToken)
+    res.json(result)
+  } catch (error) {
+    return catchError(error, res)
+  }
+}
 
 export const getUserProfile = async (req: SessionInterface, res: Response) => {
   try {

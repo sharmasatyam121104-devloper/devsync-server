@@ -1,84 +1,129 @@
-import { Server } from "socket.io"
-
-const userSocketMap = new Map<string, string>();
+import { Server, Socket } from "socket.io"
 
 interface SocketUser {
-    id: string;
-    email: string;
-    fullname: string;
-    role: "USER" | "ADMIN";
+    id: string
+    email: string
+    fullname: string
+    role: "USER" | "ADMIN"
 }
 
-const GroupVideoCallSocket = async (io: Server) => {
+interface RoomUser {
+    socketId: string
+    fullname: string
+}
+
+const MAX_USERS = 6
+const rooms = new Map<string, Map<string, RoomUser>>()
+
+const getUser = (socket: Socket) => socket.data?.user as SocketUser | undefined
+
+const removeFromRoom = (io: Server, roomId: string, userId: string) => {
+    const room = rooms.get(roomId)
+    if (!room) return
+
+    room.delete(userId)
+    if (room.size === 0) rooms.delete(roomId)
+
+    io.to(roomId).emit("video-user-left", { id: userId })
+}
+
+const GroupVideoCallSocket = (io: Server) => {
 
     io.on("connection", (socket) => {
 
-        const getUser = () => socket.data?.user as SocketUser | undefined;
+        socket.on("join-video-room", (roomId: string) => {
+            const user = getUser(socket)
+            if (!user || !roomId) return
 
-        // register the authenticated user's socket for signaling
-        socket.on("register", () => {
-            const user = getUser();
-            if (!user) return;
-            userSocketMap.set(user.id, socket.id);
-        });
-
-        socket.on("join-room", (roomId) => {
-            const user = getUser();
-            if (!user || !roomId) return;
-            socket.join(roomId);
-        });
-
-        socket.on("offer", (payload) => {
-            const user = getUser();
-            if (!user) return;
-
-            const targetSocketId = userSocketMap.get(payload.to);
-
-            if (targetSocketId) {
-                io.to(targetSocketId).emit("offer", {
-                    offer: payload.offer,
-                    from: user.id,
-                    roomId: payload.roomId
-                });
+            let room = rooms.get(roomId)
+            if (!room) {
+                room = new Map()
+                rooms.set(roomId, room)
             }
-        });
 
-        socket.on("candidate", (payload) => {
-            const user = getUser();
-            if (!user) return;
+            room.delete(user.id)
 
-            const targetSocketId = userSocketMap.get(payload.to);
-
-            if (targetSocketId) {
-                io.to(targetSocketId).emit("candidate", {
-                    candidate: payload.candidate,
-                    from: user.id
-                });
+            if (room.size >= MAX_USERS) {
+                socket.emit("video-room-full")
+                return
             }
-        });
 
-        socket.on("answer", (payload) => {
-            const user = getUser();
-            if (!user) return;
+            const existingUsers = Array.from(room.entries()).map(([id, member]) => ({
+                id,
+                fullname: member.fullname,
+            }))
 
-            const targetSocketId = userSocketMap.get(payload.to);
+            room.set(user.id, { socketId: socket.id, fullname: user.fullname })
+            socket.data.videoRoomId = roomId
+            socket.join(roomId)
 
-            if (targetSocketId) {
-                io.to(targetSocketId).emit("answer", {
-                    answer: payload.answer,
-                    from: user.id
-                });
-            }
-        });
+            socket.emit("video-room-users", existingUsers)
+            socket.to(roomId).emit("video-user-joined", {
+                id: user.id,
+                fullname: user.fullname,
+            })
+        })
+
+        socket.on("video-offer", (payload) => {
+            const user = getUser(socket)
+            const room = payload?.roomId ? rooms.get(payload.roomId) : undefined
+            if (!user || !room || !room.has(user.id)) return
+
+            const target = room.get(payload.to)
+            if (!target) return
+
+            io.to(target.socketId).emit("video-offer", {
+                from: user.id,
+                fromName: user.fullname,
+                offer: payload.offer,
+            })
+        })
+
+        socket.on("video-answer", (payload) => {
+            const user = getUser(socket)
+            const room = payload?.roomId ? rooms.get(payload.roomId) : undefined
+            if (!user || !room || !room.has(user.id)) return
+
+            const target = room.get(payload.to)
+            if (!target) return
+
+            io.to(target.socketId).emit("video-answer", {
+                from: user.id,
+                answer: payload.answer,
+            })
+        })
+
+        socket.on("video-ice-candidate", (payload) => {
+            const user = getUser(socket)
+            const room = payload?.roomId ? rooms.get(payload.roomId) : undefined
+            if (!user || !room || !room.has(user.id)) return
+
+            const target = room.get(payload.to)
+            if (!target) return
+
+            io.to(target.socketId).emit("video-ice-candidate", {
+                from: user.id,
+                candidate: payload.candidate,
+            })
+        })
+
+        socket.on("leave-video-room", () => {
+            const user = getUser(socket)
+            const roomId = socket.data.videoRoomId
+            if (!user || !roomId) return
+
+            removeFromRoom(io, roomId, user.id)
+            socket.leave(roomId)
+            socket.data.videoRoomId = undefined
+        })
 
         socket.on("disconnect", () => {
-            for (let [userId, sockId] of userSocketMap.entries()) {
-                if (sockId === socket.id) {
-                    userSocketMap.delete(userId);
-                    break;
-                }
-            }
-        });
+            const user = getUser(socket)
+            const roomId = socket.data.videoRoomId
+            if (!user || !roomId) return
+
+            removeFromRoom(io, roomId, user.id)
+        })
 
     })
 }

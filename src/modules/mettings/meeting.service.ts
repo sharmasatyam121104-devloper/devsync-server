@@ -80,10 +80,11 @@ export const createMeeting = async (id: string, role: string, body: any) => {
 
 export const getMeetings = async (id: string, role: string) => {
   const now = new Date();
+  const recentWindow = new Date(now.getTime() - 2 * 60 * 60 * 1000);
 
   const meetings = await MeetingModel.find({
     participants: id,
-    dateTime: { $gte: now },
+    dateTime: { $gte: recentWindow },
   }).sort({ dateTime: 1 });
 
   //  Transform response
@@ -105,17 +106,27 @@ export const getMeetings = async (id: string, role: string) => {
 };
 
 export const getSingleMeeting = async (id: string, role: string, meetingId: string) => {
-  const now = new Date();
-
-  const meeting = await MeetingModel.findOne({
-    _id: meetingId,
-    dateTime: { $gte: now },
-  })
-  .populate("participants", "fullname email")
-  .populate("projectId", "projectName")
+  const meeting = await MeetingModel.findById(meetingId)
+    .populate("participants", "fullname email")
+    .populate("projectId", "projectName")
 
   if(!meeting){
     throw tryError("Meeting not found", 404)
+  }
+
+  const requesterId = id.toString()
+
+  const isParticipant = meeting.participants.some((participant: any) => {
+    const participantId = participant?._id
+      ? participant._id.toString()
+      : participant?.toString()
+    return participantId === requesterId
+  })
+
+  const isCreator = meeting.createdBy?.toString() === requesterId
+
+  if (role !== "ADMIN" && !isParticipant && !isCreator) {
+    throw tryError("You are not a participant of this meeting", 403)
   }
 
   return meeting

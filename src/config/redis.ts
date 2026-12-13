@@ -1,3 +1,7 @@
+import dotenv from 'dotenv';
+dotenv.config();
+
+
 import chalk from "chalk";
 import { createClient } from "redis";
 
@@ -20,63 +24,73 @@ const log = {
       : console.log(msg),
 };
 
-export const redisConfig = (() => {
-  try {
-    const { REDIS_HOST, REDIS_PORT } = process.env;
+const redisUrl = process.env.REDIS_URL;
 
-    if (!REDIS_HOST) throw new Error("REDIS_HOST is missing");
-    if (!REDIS_PORT) throw new Error("REDIS_PORT is missing");
+if (!redisUrl) {
+  log.error("REDIS_URL is missing. Redis features (queues) will be unavailable.");
+}
 
-    const port = Number(REDIS_PORT);
-
-    if (!Number.isInteger(port)) {
-      throw new Error("REDIS_PORT must be an integer");
-    }
-
-    if (port < 1 || port > 65535) {
-      throw new Error("REDIS_PORT must be between 1 and 65535");
-    }
-
-    log.success(`Redis Config Loaded → ${REDIS_HOST}:${port}`);
-
-    return { host: REDIS_HOST, port };
-  } catch (error) {
-    if (error instanceof Error) {
-      log.error(error.message);
-    }
-    process.exit(1);
+const buildRedisConfig = (url?: string) => {
+  if (!url) {
+    return { host: "127.0.0.1", port: 6379, maxRetriesPerRequest: null };
   }
-})();
 
-const redisClient = createClient({
-  url: `redis://${redisConfig.host}:${redisConfig.port}`,
-});
+  try {
+    const parsed = new URL(url);
 
-//  Better logging
-redisClient.on("error", (err) => {
-  log.error(`Redis Error: ${err.message}`);
-});
+    return {
+      host: parsed.hostname,
+      port: Number(parsed.port) || 6379,
+      username: parsed.username || undefined,
+      password: parsed.password || undefined,
+      tls: parsed.protocol === "rediss:" ? {} : undefined,
+      maxRetriesPerRequest: null,
+    };
+  } catch {
+    log.error("Invalid REDIS_URL. Falling back to localhost.");
+    return { host: "127.0.0.1", port: 6379, maxRetriesPerRequest: null };
+  }
+};
 
-redisClient.on("reconnecting", () => {
-  log.info("Redis reconnecting...");
-});
+// Single connection string (REDIS_URL) parsed into BullMQ/ioredis options.
+// redis:// = plain TCP, rediss:// = TCP with TLS.
+export const redisConfig = buildRedisConfig(redisUrl);
 
-redisClient.on("ready", () => {
-  log.success("Redis Connected");
-});
+let redisClient: ReturnType<typeof createClient> | null = null;
+let connecting = false;
 
+if (redisUrl) {
+  redisClient = createClient({
+    url: redisUrl,
+    socket: {
+      connectTimeout: 10000,
+      reconnectStrategy: (retries) => Math.min(retries * 200, 3000),
+    },
+  });
 
+  redisClient.on("error", (err) => log.error(`Redis Error: ${err.message}`));
+  redisClient.on("reconnecting", () => log.info("Redis reconnecting..."));
+  redisClient.on("ready", () => log.success("Redis Connected"));
+}
 
 export const connectRedis = async () => {
+  if (!redisClient) {
+    log.info("Running app without Redis...");
+    return;
+  }
+
+  if (connecting) return;
+  connecting = true;
+
   try {
     await redisClient.connect();
   } catch (error) {
-    if (error instanceof Error) {
-      log.error(`Failed to connect Redis: ${error.message}`);
-    }
-    // process.exit(1);
-
+    log.error(
+      `Failed to connect Redis: ${error instanceof Error ? error.message : String(error)}`
+    );
     log.info("Running app without Redis...");
+  } finally {
+    connecting = false;
   }
 };
 

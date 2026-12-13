@@ -9,7 +9,8 @@ export const signupDtoSchema = z.object({
 
 export const loginDtoSchema = z.object({
   email: z.email("Enter a valid email."),
-  password: z.string().min(6, "Password must be at least 6 characters")
+  password: z.string().min(6, "Password must be at least 6 characters"),
+  rememberMe: z.boolean().optional()
 }).strict();
 
 

@@ -62,7 +62,7 @@ export const getSingleProject = async(role: string, id: string, projectId: strin
         throw tryError("Unauthorized Access",403)
     }
 
-    const project = ProjectModel.findById(projectId)
+    const project = await ProjectModel.findById(projectId)
 
     
     if(!project){

@@ -80,7 +80,7 @@ export const getAllActiveIssueOfUser = async(role: string, id: string)=>{
         throw tryError("Unauthorized Access",403)
     }
 
-    const yourActiveIssues = await IssueModel.find({$or:[{createdBy: id}, {assignedTo: id}], status: "Open"})
+    const yourActiveIssues = await IssueModel.find({$or:[{createdBy: id}, {assignedTo: id}], status: { $in: ["Open", "In Progress"] }})
     .populate("projectId", "projectName")
     .populate("createdBy", "fullname email")
     .populate("assignedTo", "fullname email")
@@ -125,13 +125,14 @@ export const updateStatusIssue = async(body: any, issueId: string, role: string,
         throw tryError("Issue already close, now you can't change the status.",400)
     }
 
-    if(issue.assignedTo.toString() === id.toString){
-        throw tryError("You dont have access to change the status of issue.",400)
+    const status = body.status
+    if(!status || !["In Progress", "Closed"].includes(status)) {
+        throw tryError("Status must be either 'In Progress' or 'Closed'.",400)
     }
 
-    const status = body.status
-    if(!status) {
-        throw tryError("status required",400)
+    // Only the assignee can change the status of an issue
+    if(issue.assignedTo?.toString() !== id.toString()){
+        throw tryError("You dont have access to change the status of issue.",403)
     }
 
     if(status === "In Progress"){
@@ -139,11 +140,9 @@ export const updateStatusIssue = async(body: any, issueId: string, role: string,
         return {message: "Issue status update sucessfully"}
     }
 
-    if(status === "Closed"){
-        const closedAt = Date.now()
-        await IssueModel.findByIdAndUpdate(issueId, {status, closedAt})
-        return {message: "Issue status update sucessfully"}
-    }
+    const closedAt = Date.now()
+    await IssueModel.findByIdAndUpdate(issueId, {status, closedAt})
+    return {message: "Issue status update sucessfully"}
 }
 
 export const createCommnetInIssue = async(body: any, issueId: string, role: string, id: string)=>{

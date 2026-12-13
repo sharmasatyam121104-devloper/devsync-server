@@ -8,6 +8,6 @@ ProjectRouter.post('/', AuthMiddleware, createProject)
 ProjectRouter.get('/', AuthMiddleware, getProject)
 ProjectRouter.get('/:projectId', AuthMiddleware, getSingleProject)
 ProjectRouter.post('/:projectId/add-members', AuthMiddleware, addMembersInProject)
-ProjectRouter.get('/:projectId/change-status', AuthMiddleware, changeProjectStatus)
+ProjectRouter.patch('/:projectId/change-status', AuthMiddleware, changeProjectStatus)
 
 export default ProjectRouter

@@ -16,4 +16,16 @@ const worker = new Worker(
   }
 );
 
+worker.on("error", (err) => {
+  console.error("meetingQueue worker error:", err.message);
+});
+
+worker.on("completed", (job) => {
+  console.log("Job completed in meetingQueue:", job.id);
+});
+
+worker.on("failed", (job, err) => {
+  console.log("Job failed in meetingQueue:", err);
+});
+
 export default worker;

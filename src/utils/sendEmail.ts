@@ -1,22 +1,22 @@
-import nodemailer from "nodemailer"
+import config from "../config/email.config";
 
 const sendMail = async (email: string, subject: string, message: string) => {
-
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-
-    auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASS
+  try {
+    return await config.sendMail({
+      from: `DevSync <${process.env.EMAIL_USER}>`,
+      to: email,
+      subject,
+      html: message,
+    });
+  } catch (error: unknown) {
+    if (error instanceof Error) {
+      console.error("SendMail Error:", error.message);
+      throw error;
     }
-  })
 
-  await transporter.sendMail({
-    from: process.env.EMAIL_USER,
-    to: email,
-    subject: subject,
-    html: message
-  })
-}
+    console.error("Unknown Error:", error);
+    throw new Error("Unexpected error in sendMail");
+  }
+};
 
-export default sendMail
+export default sendMail;

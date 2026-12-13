@@ -60,6 +60,14 @@ export const login = async(body: LoginDto):Promise<LoginResponseInterface>=>{
     throw tryError("Invalid credentials", 400);
   }
 
+  if (!existingUser.verify) {
+    throw tryError("Please verify your email before logging in.", 403);
+  }
+
+  if (existingUser.status === "BLOCK") {
+    throw tryError("Your account has been blocked. Please contact support.", 403);
+  }
+
   const accessToken = await getAccessToken(existingUser)
   const refreshToken = generateToken()
   const refreshTokenExpiry = moment().add(30, "days").toDate()
@@ -211,12 +219,15 @@ export const getSession = async(accessToken: string): Promise<GetSessionResponse
       throw tryError("Invalid session",401)
   }
 
-  const session = await jwt.verify(accessToken, process.env.AUTH_SECRET!)
-  return {
-    success: true,
-    session
+  try {
+    const session = jwt.verify(accessToken, process.env.AUTH_SECRET!)
+    return {
+      success: true,
+      session
+    }
+  } catch {
+    throw tryError("Invalid session",401)
   }
-  
 }
 
 export const getUserProfile = async(role: string, id: string)=>{

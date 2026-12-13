@@ -16,6 +16,10 @@ const worker = new Worker(
   }
 );
 
+worker.on("error", (err) => {
+  console.error("meetingQueue worker error:", err.message);
+});
+
 worker.on("completed", (job) => {
   console.log("Job completed in meetingQueue:", job.id);
 });

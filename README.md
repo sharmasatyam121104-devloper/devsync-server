@@ -208,17 +208,13 @@ Returns `DevSync API Running`.
 | `ACCESS_TOKEN_EXPIRY` | Yes | Access token lifetime, e.g. `15m`. |
 | `COOKIE_MAX_AGE` | Yes | Access token cookie lifetime in milliseconds. |
 | `REFRESH_COOKIE_MAX_AGE` | No | Refresh cookie lifetime in milliseconds. Defaults to 30 days. |
-| `REDIS_URL` | Yes | Redis connection URL used by the Redis client and BullMQ. |
-| `REDIS_HOST` / `REDIS_PORT` | No | Present in the environment file but the current code uses `REDIS_URL`. |
+| `REDIS_URL` | Yes | Single Redis connection string (host, port, credentials) used by the Redis client and BullMQ. Use `rediss://` for TLS. |
 | `AWS_ACCESS_KEY` | Yes | S3 access key ID. |
 | `AWS_SECRET_KEY` | Yes | S3 secret access key. |
 | `AWS_REGION` | Yes | S3 region. |
 | `AWS_BUCKET_NAME` | Yes | Bucket for uploaded ZIP files. |
-| `BREVO_API_KEY` | Yes | Brevo API key used by `sendEmail`. |
-| `BREVO_EMAIL` | Yes | Verified Brevo sender address. |
-| `BREVO_SMTP_KEY` | No | Legacy SMTP key; the current sender uses the Brevo HTTP API. |
-| `EMAIL_USER` / `EMAIL_PASS` | No | Legacy mail credentials; not used by the current sender. |
-| `RESEND_API_KEY` | No | Legacy Resend configuration, currently commented out. |
+| `EMAIL_USER` | Yes | Gmail address used by the Nodemailer transport in `src/config/email.config.ts`. |
+| `EMAIL_PASS` | Yes | Gmail app password for `EMAIL_USER`. |
 
 Do not commit `.env` or place real credentials in documentation.
 
@@ -378,7 +374,7 @@ Redis + BullMQ run two queues:
 ### `otpQueue`
 
 - `signup` stores a 6-digit OTP and enqueues `sendOtp`.
-- The worker calls `sendMail`, which posts to the Brevo transactional email API.
+- The worker calls `sendMail`, which sends through the Nodemailer Gmail transport defined in `src/config/email.config.ts`.
 - `resend-otp` and `forgot-password` currently send email synchronously instead of using the queue.
 
 ### `meetingQueue`

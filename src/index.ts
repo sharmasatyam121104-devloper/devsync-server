@@ -22,7 +22,7 @@ const ui = {
 
 const startServer = async () => {
   try {
-    await connectRedis()
+    void connectRedis()
     await connectDB();
 
 

@@ -26,14 +26,17 @@ export const login = async(req: Request, res: Response)=>{
             secure: true,
             sameSite: "none"
         })
-        res.cookie("refreshToken", auth.refreshToken, {
+        const refreshCookieOptions: any = {
             httpOnly: true,
-            maxAge: Number(process.env.REFRESH_COOKIE_MAX_AGE) || 30 * 24 * 60 * 60 * 1000,
-            // domain: process.env.CLIENT,
-            // secure: process.env.NODE_ENV === "dev" ? false : true,
             secure: true,
-            sameSite: "none"
-        })
+            sameSite: "none",
+        };
+
+        if (req.body.rememberMe === true) {
+            refreshCookieOptions.maxAge = Number(process.env.REFRESH_COOKIE_MAX_AGE) || 30 * 24 * 60 * 60 * 1000;
+        }
+
+        res.cookie("refreshToken", auth.refreshToken, refreshCookieOptions)
 
         res.json({message: "Login Success.", role: auth.role})
     } 

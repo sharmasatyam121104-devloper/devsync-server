@@ -18,7 +18,7 @@ export const uploadZip = async(projectId: string, id: string, role: string)=>{
         throw tryError("Project not found.", 404)
     }
 
-    if(project.status === "COMPLTED"){
+    if(project.status === "COMPLETED"){
         throw tryError("You can't upload zip file in this project,because this project is completed.", 400)
     }
 
@@ -53,7 +53,7 @@ export const saveUploadedZip = async (body: any, projectId: string, id: string, 
         throw tryError("Project not found.", 404)
     }
 
-    if(project.status === "COMPLTED"){
+    if(project.status === "COMPLETED"){
         throw tryError("You can't upload zip file in this project,because this project is completed.", 400)
     }
 

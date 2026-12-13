@@ -18,6 +18,10 @@ const worker = new Worker(
   }
 );
 
+worker.on("error", (err) => {
+  console.error("otpQueue worker error:", err.message);
+});
+
 worker.on("completed", (job) => {
   console.log("Job completed:", job.id);
 });

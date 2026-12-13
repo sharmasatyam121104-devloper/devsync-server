@@ -1,4 +1,5 @@
 import { Server, Socket } from "socket.io";
+import ProjectModel from "../project/project.model";
 
 interface GroupMessagePayload {
     projectId: string;
@@ -9,40 +10,60 @@ interface GroupMessagePayload {
     };
 }
 
+interface SocketUser {
+    id: string;
+    email: string;
+    fullname: string;
+    role: "USER" | "ADMIN";
+}
+
 const GroupChatSocket = (io: Server) => {
     io.on("connection", (socket: Socket) => {
-        console.log("User connected:", socket.id);
+        const getUser = () => socket.data?.user as SocketUser | undefined;
 
-        // join project group
-        socket.on("join_group_chat", (projectId: string) => {
-            if (!projectId) return;
+        // join a project chat room (members only)
+        socket.on("join_group_chat", async (projectId: string) => {
+            const user = getUser();
+            if (!user || !projectId) return;
 
-            socket.join(projectId);
-            console.log(`User joined project chat: ${projectId}`);
+            try {
+                const project = await ProjectModel.findById(projectId);
+                if (!project) return;
+
+                const memberIds = project.members.map((member: any) =>
+                    member.userId.toString()
+                );
+
+                if (!memberIds.includes(user.id.toString())) return;
+
+                socket.join(projectId);
+            } catch (error) {
+                console.error("Join group chat error:", error);
+            }
         });
 
-        // send group message
+        // send a group message
         socket.on("send_group_message", (payload: GroupMessagePayload) => {
             try {
-                if (!payload?.message?.trim()) return;
+                const user = getUser();
+                if (!user || !payload?.projectId || !payload?.message?.trim()) return;
+
+                // must have joined the project room first
+                if (!socket.rooms.has(payload.projectId)) return;
 
                 const messageData = {
-                    sender: payload.sender,
+                    sender: { id: user.id, fullname: user.fullname },
                     message: payload.message,
                     createdAt: new Date(),
                 };
 
                 io.to(payload.projectId).emit("receive_group_message", messageData);
-            } 
+            }
             catch (error) {
                 console.error("Group chat error:", error);
             }
         });
-
-        socket.on("disconnect", () => {
-            console.log("User disconnected:", socket.id);
-        });
-  });
+    });
 };
 
 export default GroupChatSocket;

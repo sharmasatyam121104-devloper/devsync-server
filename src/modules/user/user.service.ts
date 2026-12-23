@@ -1,6 +1,6 @@
 import UserModel from './user.model'
 import { tryError } from '../../utils/serverErrorhandler'
-import sendMail from '../../utils/sendEmail'
+import { sendEmail } from '../../utils/sendEmail'
 import { otpTemplate } from '../../templates/otpTemplate'
 import moment from 'moment'
 import jwt from 'jsonwebtoken'
@@ -128,7 +128,11 @@ export const reSendOtp = async(body: ReSendOtpDto): Promise<ReSendOtpResponse>=>
   existingUser.otp = otp
   existingUser.otpExpireTime = otpExpireTime
 
-  await sendMail(email, "Verify Your DevSync Account", otpTemplate(otp))
+  await sendEmail({
+    to: email,
+    subject: "Verify Your DevSync Account",
+    html: otpTemplate(otp),
+  })
   await existingUser.save()
 
   return {
@@ -151,7 +155,11 @@ export const forgotPassword = async(body: ForgotPasswordDto): Promise<ForgotPass
   existingUser.otp = otp
   existingUser.otpExpireTime = otpExpireTime
 
-  await sendMail(email, "Verify Your DevSync Account", otpTemplate(otp))
+  await sendEmail({
+    to: email,
+    subject: "Verify Your DevSync Account",
+    html: otpTemplate(otp),
+  })
   await existingUser.save()
 
   return {

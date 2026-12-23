@@ -1,6 +1,6 @@
 import MeetingModel from "./meeting.model";
 import UserModel from "../user/user.model";
-import sendMail from "../../utils/sendEmail";
+import { sendEmail } from "../../utils/sendEmail";
 import { meetingReminderTemplate } from "../../templates/meetingEmail.template";
 
 export const handleMeetingReminder = async (meetingId: string) => {
@@ -17,15 +17,15 @@ export const handleMeetingReminder = async (meetingId: string) => {
 
   await Promise.all(
     users.map((user) =>
-      sendMail(
-        user.email,
-        "Meeting Reminder",
-        meetingReminderTemplate(
-            meeting.title,
-            meeting.meetingLink,
-            meeting.dateTime
-        )
-      )
+      sendEmail({
+        to: user.email,
+        subject: "Meeting Reminder",
+        html: meetingReminderTemplate(
+          meeting.title,
+          meeting.meetingLink,
+          meeting.dateTime
+        ),
+      })
     )
   );
 };

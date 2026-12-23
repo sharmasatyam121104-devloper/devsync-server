@@ -9,7 +9,7 @@ export const addMeetingReminderJob = async ( meetingId: string, dateTime: string
     {
       delay: delay > 0 ? delay : 0,
       removeOnComplete: true,
-      removeOnFail: true,
+      removeOnFail: { count: 50, age: 6 * 60 * 60 },
     }
   );
 };

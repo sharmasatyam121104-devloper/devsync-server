@@ -25,43 +25,69 @@ const log = {
 };
 
 const redisUrl = process.env.REDIS_URL;
+const redisHost = process.env.REDIS_HOST;
+const redisPort = process.env.REDIS_PORT ? Number(process.env.REDIS_PORT) : undefined;
+const redisUsername = process.env.REDIS_USERNAME;
+const redisPassword = process.env.REDIS_PASSWORD;
+const redisTls = process.env.REDIS_TLS === "true";
 
-if (!redisUrl) {
-  log.error("REDIS_URL is missing. Redis features (queues) will be unavailable.");
+const hasRedisConfig = Boolean(redisUrl || redisHost);
+
+if (!hasRedisConfig) {
+  log.error("Redis config missing. Set REDIS_URL or REDIS_HOST/REDIS_PORT/REDIS_PASSWORD. Queues will be unavailable.");
 }
 
-const buildRedisConfig = (url?: string) => {
-  if (!url) {
-    return { host: "127.0.0.1", port: 6379, maxRetriesPerRequest: null };
+const buildRedisConfig = () => {
+  if (redisUrl) {
+    try {
+      const parsed = new URL(redisUrl);
+      return {
+        host: parsed.hostname,
+        port: Number(parsed.port) || 6379,
+        username: decodeURIComponent(parsed.username || "") || undefined,
+        password: decodeURIComponent(parsed.password || "") || undefined,
+        tls: parsed.protocol === "rediss:" ? {} : undefined,
+        maxRetriesPerRequest: null as null,
+      };
+    } catch {
+      log.error("Invalid REDIS_URL. Falling back to REDIS_HOST/REDIS_PORT.");
+    }
   }
 
-  try {
-    const parsed = new URL(url);
-
+  if (redisHost) {
     return {
-      host: parsed.hostname,
-      port: Number(parsed.port) || 6379,
-      username: parsed.username || undefined,
-      password: parsed.password || undefined,
-      tls: parsed.protocol === "rediss:" ? {} : undefined,
-      maxRetriesPerRequest: null,
+      host: redisHost,
+      port: redisPort || 6379,
+      username: redisUsername || undefined,
+      password: redisPassword || undefined,
+      tls: redisTls ? {} : undefined,
+      maxRetriesPerRequest: null as null,
     };
-  } catch {
-    log.error("Invalid REDIS_URL. Falling back to localhost.");
-    return { host: "127.0.0.1", port: 6379, maxRetriesPerRequest: null };
   }
+
+  return { host: "127.0.0.1", port: 6379, maxRetriesPerRequest: null as null };
 };
 
-// Single connection string (REDIS_URL) parsed into BullMQ/ioredis options.
-// redis:// = plain TCP, rediss:// = TCP with TLS.
-export const redisConfig = buildRedisConfig(redisUrl);
+const buildRedisUrl = () => {
+  if (redisUrl) return redisUrl;
+  if (!redisHost) return undefined;
+  const auth = redisPassword
+    ? `${encodeURIComponent(redisUsername || "default")}:${encodeURIComponent(redisPassword)}@`
+    : "";
+  const scheme = redisTls ? "rediss" : "redis";
+  return `${scheme}://${auth}${redisHost}:${redisPort || 6379}`;
+};
+
+// Shared BullMQ/ioredis connection config (works with Redis Cloud rediss:// or host/port/password).
+export const redisConfig = buildRedisConfig();
 
 let redisClient: ReturnType<typeof createClient> | null = null;
 let connecting = false;
+const resolvedRedisUrl = buildRedisUrl();
 
-if (redisUrl) {
+if (resolvedRedisUrl) {
   redisClient = createClient({
-    url: redisUrl,
+    url: resolvedRedisUrl,
     socket: {
       connectTimeout: 10000,
       reconnectStrategy: (retries) => Math.min(retries * 200, 3000),

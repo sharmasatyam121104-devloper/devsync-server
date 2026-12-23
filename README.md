@@ -5,6 +5,24 @@ DevSync Server is the backend for **DevSync**, a collaboration platform for stud
 The API is an Express + TypeScript service backed by MongoDB, Redis/BullMQ, AWS S3, and Socket.IO. Authentication is cookie-based with short-lived JWT access tokens and a persisted refresh token. Socket.IO clients authenticate with a short-lived token from `GET /user/socket-token` (the `accessToken` cookie is also accepted during the handshake).
 
 ---
+## 🚀 Live Demo
+
+**[https://devsync-ui-nine.vercel.app/](https://devsync-ui-nine.vercel.app/)**
+
+## 📸 Screenshots
+
+### User Panel
+
+| Dashboard | Issues | Upcoming Meetings |
+| --- | --- | --- |
+| ![User Dashboard](docs/demo/dev-sync-user-dashboard.png) | ![User Issue](docs/demo/dev-sync-user-issue.png) | ![Upcoming Meetings](docs/demo/dev-sync-user-upcomming-meetings.png) |
+
+### Admin Panel
+
+| Dashboard | Analytics | Logs | Reports |
+| --- | --- | --- | --- |
+| ![Admin Dashboard](docs/demo/dev-sync-admin-dashboard.png) | ![Admin Analytics](docs/demo/dev-sync-admin-analytics.png) | ![Admin Logs](docs/demo/dev-sync-admin-logs.png) | ![Admin Reports](docs/demo/dev-sync-admin-reports.png) |
+
 ## 🎥 Demo Videos
 
 - **[DevSync User Panel Demo](https://www.linkedin.com/posts/satyam-sharma-dev04_i-recently-built-and-demonstrated-devsync-activity-7455238892498075648-Y216)**
@@ -12,6 +30,8 @@ The API is an Express + TypeScript service backed by MongoDB, Redis/BullMQ, AWS 
 
 ## Table of Contents
 
+- [Live Demo](#-live-demo)
+- [Screenshots](#-screenshots)
 - [What This Service Solves](#what-this-service-solves)
 - [Tech Stack](#tech-stack)
 - [Architecture](#architecture)

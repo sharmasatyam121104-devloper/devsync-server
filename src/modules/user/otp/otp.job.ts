@@ -6,7 +6,7 @@ export const addOtpJob = async (userId: string, email: string, otp: string) => {
     { userId, email, otp },
     {
       removeOnComplete: true,
-      removeOnFail: true,
+      removeOnFail: { count: 20, age: 60 * 60 },
     }
   );
 };

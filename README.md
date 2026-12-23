@@ -1,8 +1,8 @@
 # DevSync Server
 
-DevSync Server is the backend for **DevSync**, a collaboration platform for student developer teams. It provides project workspaces, issue tracking, ZIP artifact storage, project chat, scheduled meetings with reminders, user reports, and an admin console for moderation, analytics, logs, and server health.
+DevSync Server is the backend for **DevSync**, a collaboration platform for student developer teams. It provides project workspaces, issue tracking, ZIP artifact storage, project chat, scheduled meetings with reminders and browser-based WebRTC video calls, user reports, and an admin console for moderation, analytics, logs, and server health.
 
-The API is an Express + TypeScript service backed by MongoDB, Redis/BullMQ, AWS S3, and Socket.IO. Authentication is cookie-based with short-lived JWT access tokens and a persisted refresh token.
+The API is an Express + TypeScript service backed by MongoDB, Redis/BullMQ, AWS S3, and Socket.IO. Authentication is cookie-based with short-lived JWT access tokens and a persisted refresh token. Socket.IO clients authenticate with a short-lived token from `GET /user/socket-token` (the `accessToken` cookie is also accepted during the handshake).
 
 ---
 ## 🎥 Demo Videos
@@ -40,6 +40,7 @@ Small developer teams usually coordinate across separate tools for tasks, files,
 - Members upload project builds as ZIP files to S3 and download shared artifacts.
 - Project chat is persisted in MongoDB and broadcast in real time over Socket.IO.
 - Meetings are scheduled by the project lead and trigger reminder emails five minutes before start, when the join link is enabled.
+- Project members can join a browser-based WebRTC mesh call (max 6) with screen sharing; the host or project lead can cancel or complete the meeting.
 - Users can report other project members; admins review reports and inspect users, projects, issues, API logs, analytics, and server health.
 
 ---
@@ -53,11 +54,12 @@ Small developer teams usually coordinate across separate tools for tasks, files,
 | HTTP framework | Express 5 |
 | Database | MongoDB with Mongoose 9 |
 | Cache / queues | Redis with BullMQ |
-| Real-time | Socket.IO 4 |
+| Real-time | Socket.IO 4 (project chat + WebRTC signaling) |
+| Video | Native WebRTC mesh, max 6 participants; optional TURN relay |
 | Object storage | AWS S3 with presigned URLs |
-| Authentication | JWT access token + opaque refresh token in HTTP-only cookies, bcrypt password hashing |
+| Authentication | JWT access token + opaque refresh token in HTTP-only cookies; JWT Socket.IO handshake; bcrypt password hashing |
 | Validation | Zod DTO schemas |
-| Email | Brevo transactional email API |
+| Email | Nodemailer with Gmail SMTP (`EMAIL_USER` / `EMAIL_PASS`) |
 | Logging | Morgan + Chalk request logs; API request audit logs stored in MongoDB |
 | Admin tooling | Interactive Node CLI with Inquirer, Chalk, Boxen, Gradient String |
 
@@ -67,22 +69,24 @@ Small developer teams usually coordinate across separate tools for tasks, files,
 
 ```text
 Client (Next.js)
-   |  REST (cookies)                    |  WebSocket
+   |  REST (cookies)                    |  WebSocket (JWT handshake)
    v                                    v
 Express app (src/app.ts)            Socket.IO (src/socket.ts)
    |                                    |
-   |-- DtoMiddleware (Zod)              |-- group chat rooms
-   |-- AuthMiddleware (JWT cookie)      |-- WebRTC signaling
-   |-- requestLogger (Morgan)
-   |-- apiLogger (Mongo audit log)
-   |
+   |-- DtoMiddleware (Zod)              |-- JWT handshake (socket-token/cookie)
+   |-- AuthMiddleware (JWT cookie)      |-- group chat rooms (member-checked)
+   |-- requestLogger (Morgan)           |-- WebRTC signaling rooms (max 6)
+   |-- apiLogger (Mongo audit log)      |
+   |                                    |
    |-- User / Admin / Project / Issue / Zip / Meeting / Message / Report / Dashboard / API Log modules
    |
    |-- MongoDB (Mongoose models)
    |-- Redis + BullMQ (OTP email, meeting reminders)
    |-- AWS S3 (presigned upload/download)
-   `-- Brevo API (transactional email)
+   `-- Gmail SMTP via Nodemailer (transactional email)
 ```
+
+Socket.IO connections verify a JWT from `handshake.auth.token` or the `accessToken` cookie. Chat joins re-check project membership; video rooms are capped at six authenticated users and only relay signaling messages, never media.
 
 Request flow for protected routes:
 
@@ -97,11 +101,10 @@ Request flow for protected routes:
 Server boot order (`src/index.ts`):
 
 1. Load `.env`.
-2. Start the meeting reminder worker and OTP worker.
-3. Initialize Socket.IO on the HTTP server.
-4. Connect Redis (the app continues if Redis is unavailable).
-5. Connect MongoDB (failure exits the process).
-6. Listen on `PORT` (default `8080`).
+2. Importing the entry point starts the meeting reminder worker, OTP worker, and Socket.IO wiring.
+3. `connectRedis()` is fired without blocking startup; the app continues if Redis is unavailable.
+4. `connectDB()` connects to MongoDB and exits the process on failure.
+5. Listen on `PORT` (default `8080`).
 
 ---
 
@@ -128,7 +131,7 @@ backend/
 │   │   ├── project/           # project CRUD, members, status
 │   │   ├── issue/             # issues, status changes, comments
 │   │   ├── zip/               # S3 upload URL, metadata, history, download URL
-│   │   ├── mettings/          # meetings, queue, worker, reminder handler
+│   │   ├── mettings/          # meetings, status updates, queue, worker, reminder handler
 │   │   ├── message/           # persisted project chat messages
 │   │   ├── chat/              # chat container model
 │   │   ├── reports/           # user reports and admin moderation
@@ -137,10 +140,10 @@ backend/
 │   │   └── socket/            # group chat and WebRTC signaling handlers
 │   ├── templates/             # OTP, welcome, and meeting email HTML
 │   └── utils/
-│       ├── cors.ts            # credentialed CORS from CLIENT
+│       ├── cors.ts            # credentialed CORS for CLIENT origins + localhost
 │       ├── logger.ts          # colored Morgan logger
 │       ├── s3.ts              # presigned S3 URLs
-│       ├── sendEmail.ts       # Brevo API sender
+│       ├── sendEmail.ts       # Gmail SMTP sender via Nodemailer
 │       └── serverErrorhandler.ts
 ├── package.json
 └── tsconfig.json
@@ -156,9 +159,9 @@ Each feature module generally follows `routes -> controller -> service -> model/
 
 - Node.js 20+ (required by current dependencies)
 - MongoDB database (local or Atlas)
-- Redis instance (local, Docker, or hosted)
+- Redis instance (Redis Cloud / local / Docker). Redis Cloud free tier works.
 - AWS credentials and an S3 bucket for ZIP uploads
-- A Brevo account and verified sender for transactional email
+- A Gmail account with an app password for transactional email
 
 ### Install
 
@@ -207,12 +210,19 @@ Returns `DevSync API Running`.
 | `NODE_ENV` | No | Environment label. Code expects `development` for verbose logs. |
 | `MONGO_URI` | Yes | MongoDB connection string. |
 | `DB_NAME` | Yes | Database name passed to Mongoose. |
-| `CLIENT` | Yes | Allowed CORS origin for REST and Socket.IO. |
+| `CLIENT` | Yes | Comma-separated allowed origins for REST and Socket.IO. Any `localhost`/`127.0.0.1` origin is also allowed for local development. |
 | `AUTH_SECRET` | Yes | Secret used to sign and verify JWT access tokens. |
 | `ACCESS_TOKEN_EXPIRY` | Yes | Access token lifetime, e.g. `15m`. |
 | `COOKIE_MAX_AGE` | Yes | Access token cookie lifetime in milliseconds. |
 | `REFRESH_COOKIE_MAX_AGE` | No | Refresh cookie lifetime in milliseconds. Defaults to 30 days. |
-| `REDIS_URL` | Yes | Single Redis connection string (host, port, credentials) used by the Redis client and BullMQ. Use `rediss://` for TLS. |
+| `REDIS_URL` | Yes* | Full Redis connection string (preferred for Redis Cloud). Use `rediss://...` when TLS is enabled. |
+| `REDIS_HOST` | Yes* | Redis host (use if not using `REDIS_URL`). |
+| `REDIS_PORT` | Yes* | Redis port (default `6379`). |
+| `REDIS_USERNAME` | No | Redis username (Redis Cloud often uses `default`). |
+| `REDIS_PASSWORD` | Yes* | Redis password. |
+| `REDIS_TLS` | No | Set `true` to enable TLS when using host/port vars. |
+
+\* Provide either `REDIS_URL` or (`REDIS_HOST` + `REDIS_PORT` + `REDIS_PASSWORD`).
 | `AWS_ACCESS_KEY` | Yes | S3 access key ID. |
 | `AWS_SECRET_KEY` | Yes | S3 secret access key. |
 | `AWS_REGION` | Yes | S3 region. |
@@ -260,6 +270,7 @@ All routes below are relative to the server root. Routes marked **Auth** require
 | POST | `/change-password` | Public | Reset password using email + OTP + new password. |
 | GET | `/refresh-token` | Refresh cookie | Issue a new access token cookie from the stored refresh token. |
 | GET | `/session` | Access cookie | Decode the access token and return its session payload. |
+| GET | `/socket-token` | Access cookie | Return a short-lived JWT for the Socket.IO handshake. Used by the frontend socket client. |
 | GET | `/user-profile` | Auth (USER) | Return the current user document. |
 
 ### Admin (`/admin`)
@@ -287,9 +298,9 @@ Pagination is passed as query parameters (`page`, `limit`) in the controller.
 | GET | `/` | Auth (USER) | List projects where the user is a member. |
 | GET | `/:projectId` | Auth (USER) | Fetch a single project. |
 | POST | `/:projectId/add-members` | Auth (USER, creator) | Add users by email as `MEMBER`s. Skips existing members. |
-| GET | `/:projectId/change-status` | Auth (USER, creator) | Mark the project `COMPLETED`. |
+| PATCH | `/:projectId/change-status` | Auth (USER, creator) | Mark the project `COMPLETED`. |
 
-> Note: `change-status` mutates state through a GET request.
+> `change-status` mutates state through `PATCH`, matching the frontend client.
 
 ### Issue (`/issue`)
 
@@ -319,9 +330,10 @@ Objects are stored under `uploads/{projectId}/{uuid}.zip`.
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| POST | `/` | Auth (USER, project LEAD) | Schedule a future meeting, reject times within one hour of an existing meeting, snapshot participants, and enqueue a reminder. |
-| GET | `/` | Auth (USER) | Upcoming meetings for the user. `meetingLink` is returned only after `joinEnabled` becomes true. |
-| GET | `/:meetingId` | Auth (USER) | Single upcoming meeting with participants and project populated. |
+| POST | `/` | Auth (USER, project LEAD) | Schedule a future meeting for an `ACTIVE` project, reject times within one hour of an existing meeting, snapshot participants, and enqueue a reminder. |
+| GET | `/` | Auth (USER) | Meetings where the user is a participant, from two hours ago onward. Includes `status`, `canManage`, `joinEnabled`, and a `meetingLink` only for joinable meetings. |
+| GET | `/:meetingId` | Auth (USER) | Single meeting with participants and project populated, plus `canManage`. Participants, creator, project lead, and admins may read it. |
+| PATCH | `/:meetingId/status` | Auth (USER, host/lead/admin) | Set `status` to `CANCELLED` or `COMPLETED`. `COMPLETED` requires the start time to have passed; a completed meeting cannot be cancelled. Updates set `joinEnabled: false`. |
 
 ### Chat Messages (`/message`)
 
@@ -349,9 +361,9 @@ Objects are stored under `uploads/{projectId}/{uuid}.zip`.
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| GET | `/` | Public | Paginated request logs. Supports `status`, `method`, `search`, `page`, `limit`. |
+| GET | `/` | Auth | Paginated request logs. Supports `status`, `method`, `search`, `page`, `limit`. |
 
-> This route is currently not protected by authentication.
+> `GET /api-logs` requires a valid access token but has no `ADMIN` role check. The admin console is the intended consumer.
 
 ---
 
